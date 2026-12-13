@@ -1,0 +1,59 @@
+# Redraws the GitHub activity pictures every day and saves them to the `output` branch.
+name: activity
+
+on:
+  schedule:
+    - cron: "30 18 * * *" # midnight in India
+  workflow_dispatch:
+  push:
+    paths: [".github/**", "scripts/build_live.py", "scripts/draw.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: activity
+  cancel-in-progress: true
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Weekly chart and totals
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/build_live.py "$GITHUB_REPOSITORY_OWNER" out
+
+      - name: 3D calendar
+        uses: yoshi389111/github-profile-3d-contrib@7d95e7d4cdc028dd1e1cbd957d65f35efb12ae39 # v0.9.3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          USERNAME: ${{ github.repository_owner }}
+          SETTING_JSON: .github/calendar-3d.json
+
+      - name: Snake
+        uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b # v3.5.0
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            out/snake-dark.svg?color_snake=#4ade80&color_dots=#161b22,#1f5134,#2a7a48,#37ab61,#4ade80
+            out/snake-light.svg?color_snake=#15803d&color_dots=#ebedf0,#b7e4c7,#74c69d,#40916c,#1b6b40
+
+      - name: Save to the output branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mv profile-3d-contrib/calendar-*.svg out/
+          test "$(ls out/*.svg | wc -l)" -eq 8
+          cd out
+          git init -q -b output
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -qm "Update activity pictures"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" output
